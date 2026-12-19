@@ -345,6 +345,29 @@ Reglas clave:
    **borrarlo**. Ojo: si el LLM "limpia" el marcador del título, el borrado por
    nombre no lo encuentra → barrer también por el título real.
 
+8. **Un bot «vivo» puede estar muerto.** `run_polling` CIERRA su event loop al
+   caer; reintentar sin `asyncio.new_event_loop()` da «Event loop is closed»
+   para siempre y el proceso nunca muere (launchd no lo reinicia). Pasó 9→18-dic
+   (230k reintentos, cero briefs). Ahora: loop nuevo por intento y `sys.exit(1)`
+   tras `JARVIS_SUPERVISOR_MAX` fallas. Señal: `briefs_state.json` con fecha vieja.
+
+9. **`engine/cloud.py` se quedaba sólo con el ÚLTIMO mensaje de sistema.** Con
+   varios `role: system` (persona + formato + perfil + datos) sólo llegaba el
+   último (el correo): briefs sin tono ni formato, sin error. Ahora se concatenan.
+   Prueba: dos sistemas «A» y «B» deben llegar como «A\n\nB».
+
+10. **`max_tokens` del agente viene de `[intelligence] max_tokens` en
+    `~/.openjarvis/config.toml`** (default 1024), no de la petición HTTP: los
+    briefs se cortaban a media frase. Hoy 4096.
+
+11. **Paquetes del runtime con `uv add`, nunca `uv pip install`:** un `uv sync`
+    borró `mlx-whisper` y las notas de voz fallaron días. Las que fallan quedan en
+    `seen` de `voz_watch_state.json`: para reintentar, sacarlas de ahí y reiniciar.
+
+12. **launchd:** `kickstart -k` NO relee el plist. Para cambiar variables:
+    `bootout` + `bootstrap`; el bootstrap inmediato falla con «error 5»,
+    reintentar a los 2 s (mientras tanto el bot está abajo).
+
 ---
 
 ## 7. Cómo agregar una capacidad nueva (patrón)
