@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict, Optional
+
+import time
 
 import click
 from rich.console import Console
@@ -318,6 +321,25 @@ def _resolve_engine_model(config: Any) -> Any:
     help="Model to use for task extraction (e.g. qwen3:8b for speed). "
     "Defaults to the configured default model.",
 )
+@click.option(
+    "--allow",
+    default="",
+    envvar="JARVIS_WA_ALLOW",
+    help="Comma-separated phone numbers (digits) allowed to talk to the "
+    "channel. Messages from anyone else are ignored. Empty = everyone.",
+)
+@click.option(
+    "--outbox",
+    default="",
+    envvar="JARVIS_WA_OUTBOX",
+    help="Directory polled for *.txt files to send (then moved to sent/).",
+)
+@click.option(
+    "--outbox-to",
+    default="",
+    envvar="JARVIS_WA_TO",
+    help="Recipient (JID or phone digits) for --outbox messages.",
+)
 def channel_connect(
     channel_type: Optional[str],
     extract_tasks: bool,
@@ -329,6 +351,9 @@ def channel_connect(
     to_calendar: bool,
     calendar: str,
     model: str,
+    allow: str,
+    outbox: str,
+    outbox_to: str,
 ) -> None:
     """Connect a live channel and stream incoming messages.
 
@@ -453,9 +478,16 @@ def channel_connect(
                 f"{default_store_path()}"
             )
 
+    allowed = {_digits(a) for a in allow.split(",") if _digits(a)}
+
     def _on_message(msg: Any) -> None:
         sender = getattr(msg, "sender", "") or getattr(msg, "conversation_id", "")
         content = getattr(msg, "content", "")
+        if allowed and not _sender_allowed(sender, allowed):
+            # Número aparte: cualquiera que lo tenga podría escribir. Sólo el
+            # dueño crea recordatorios/eventos; lo demás ni se registra.
+            console.print("[dim]mensaje de un número no autorizado: ignorado[/dim]")
+            return
         console.print(f"[green]{sender}[/green]: {content}")
         if extractor is not None:
             try:
@@ -473,9 +505,22 @@ def channel_connect(
     console.print(f"[cyan]Connecting channel:[/cyan] {key}")
     ch.connect()
 
+    out_dir = Path(outbox).expanduser() if outbox else None
+    out_jid = _to_jid(outbox_to) if outbox_to else ""
+    if out_dir is not None:
+        if not out_jid:
+            raise click.UsageError("--outbox requiere --outbox-to")
+        (out_dir / "sent").mkdir(parents=True, exist_ok=True)
+        console.print(f"[cyan]Bandeja de salida:[/cyan] {out_dir}")
+    next_poll = 0.0
+
     last_status: Any = None
     try:
         while True:
+            if (out_dir is not None and ch.status().value == "connected"
+                    and time.time() >= next_poll):
+                next_poll = time.time() + 5
+                _drain_outbox(ch, out_dir, out_jid)
             st = ch.status()
             if st != last_status:
                 if st.value == "connected":
@@ -512,6 +557,47 @@ def channel_connect(
         except Exception:  # noqa: BLE001
             pass
         console.print("[dim]Channel disconnected.[/dim]")
+
+
+def _digits(s: str) -> str:
+    return "".join(c for c in (s or "") if c.isdigit())
+
+
+def _to_jid(to: str) -> str:
+    return to if "@" in to else f"{_digits(to)}@s.whatsapp.net"
+
+
+def _sender_allowed(sender: str, allowed: set) -> bool:
+    """El JID viene como 52XXXXXXXXXX@s.whatsapp.net o 521XXXXXXXXXX@... (México
+    trae o no el «1»): comparar por los últimos 10 dígitos. Un JID @lid
+    (privacidad) no trae el número: se rechaza."""
+    d = _digits(sender.split("@")[0].split(":")[0])
+    if not d or sender.endswith("@lid"):
+        return False
+    return any(d[-10:] == a[-10:] for a in allowed)
+
+
+OUTBOX_MAX_AGE = 6 * 3600   # un brief de hace más de 6 h ya no sirve
+
+
+def _drain_outbox(ch: Any, out_dir: "Path", jid: str) -> None:
+    """Manda cada *.txt de la bandeja; sólo lo mueve a sent/ si se envió.
+    Los viejos (> 6 h, p. ej. acumulados con el canal caído) se archivan sin
+    mandar para no recibir una ráfaga de briefs atrasados."""
+    console = Console()
+    for f in sorted(out_dir.glob("*.txt")):
+        try:
+            if time.time() - f.stat().st_mtime > OUTBOX_MAX_AGE:
+                f.rename(out_dir / "sent" / f"viejo-{f.name}")
+                continue
+            if ch.send(jid, f.read_text()):
+                f.rename(out_dir / "sent" / f.name)
+                console.print(f"[green]→ enviado {f.name}[/green]")
+            else:
+                return   # canal no listo: reintentar en la siguiente vuelta
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[red]bandeja: {f.name}: {exc}[/red]")
+            return
 
 
 @channel.command("status")

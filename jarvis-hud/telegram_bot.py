@@ -1627,6 +1627,26 @@ def _brief_mark(kind, day):
         pass
 
 
+WA_OUTBOX = Path.home() / ".openjarvis" / "wa_outbox"
+
+
+def _to_whatsapp(text, kind):
+    """Copia el brief a la bandeja de WhatsApp, si está activada.
+
+    Activada = existe ~/.openjarvis/wa_outbox. El servicio de WhatsApp
+    (jarvis channel connect --outbox) la vacía. Nunca rompe a Telegram."""
+    if not WA_OUTBOX.is_dir():
+        return
+    try:
+        wa = re.sub(r"\*\*(.+?)\*\*", r"*\1*", text)   # **negrita** → *negrita*
+        name = f"{datetime.now():%Y%m%d-%H%M%S}-{kind}.txt"
+        tmp = WA_OUTBOX / f".{name}"
+        tmp.write_text(wa)
+        tmp.rename(WA_OUTBOX / name)               # atómico: nunca se lee a medias
+    except Exception as e:
+        print(f"[brief] no pude dejar el brief en WhatsApp: {e}", flush=True)
+
+
 async def _send_brief(bot, kind):
     """Genera y envía un brief al dueño. kind: 'morning' | 'evening'."""
     chat = _owner_chat()
@@ -1639,6 +1659,7 @@ async def _send_brief(bot, kind):
         print(f"[brief] no pude armar el brief {kind}: {e}", flush=True)
         return False
     await bot.send_message(int(chat), text)
+    _to_whatsapp(text, kind)
     cm.log_event("brief", chat_id=int(chat),
                  tipo="mañana" if kind == "morning" else "noche")
     return True
