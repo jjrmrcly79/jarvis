@@ -118,7 +118,7 @@ def _clean(t: str, n: int = 70) -> str:
     return t if len(t) <= n else t[:n - 1] + "…"
 
 
-def vision_context(today=None, max_chars: int = 2200):
+def vision_context(today=None, max_chars: int = 3200):
     """Métricas de la Visión 2031 leídas del vault (Personal/00-Vision y
     07-Aprendizajes): propósito, metas del año, salud, lectura y curso CS 329Z.
     Literal de las notas (no inventa); None si no hay nada que leer."""
