@@ -302,7 +302,9 @@ class CloudEngine(InferenceEngine):
         chat_msgs: List[Dict[str, Any]] = []
         for m in messages:
             if m.role.value == "system":
-                system_text = m.content
+                # Varios mensajes de sistema se CONCATENAN (antes el último pisaba
+                # a los demás: briefs sin persona, formato ni perfil, 18-dic-2026).
+                system_text = system_text + "\n\n" + m.content if system_text else m.content
             elif m.role.value == "tool":
                 tool_result_block = {
                     "type": "tool_result",
@@ -360,7 +362,9 @@ class CloudEngine(InferenceEngine):
         input_msgs: List[Dict[str, Any]] = []
         for m in messages:
             if m.role.value == "system":
-                instructions = m.content
+                # Varios mensajes de sistema se CONCATENAN (antes el último pisaba
+                # a los demás: briefs sin persona, formato ni perfil, 18-dic-2026).
+                instructions = instructions + "\n\n" + m.content if instructions else m.content
             elif m.role.value in ("user", "assistant"):
                 input_msgs.append(
                     {
@@ -637,7 +641,9 @@ class CloudEngine(InferenceEngine):
         contents: List[Dict[str, Any]] = []
         for m in messages:
             if m.role.value == "system":
-                system_text = m.content
+                # Varios mensajes de sistema se CONCATENAN (antes el último pisaba
+                # a los demás: briefs sin persona, formato ni perfil, 18-dic-2026).
+                system_text = system_text + "\n\n" + m.content if system_text else m.content
             elif m.role.value == "tool":
                 # Gemini expects function responses as role="user" with
                 # function_response parts
@@ -1026,7 +1032,9 @@ class CloudEngine(InferenceEngine):
         chat_msgs: List[Dict[str, Any]] = []
         for m in messages:
             if m.role.value == "system":
-                system_text = m.content
+                # Varios mensajes de sistema se CONCATENAN (antes el último pisaba
+                # a los demás: briefs sin persona, formato ni perfil, 18-dic-2026).
+                system_text = system_text + "\n\n" + m.content if system_text else m.content
             else:
                 chat_msgs.append({"role": m.role.value, "content": m.content})
         create_kwargs: Dict[str, Any] = {
@@ -1055,7 +1063,9 @@ class CloudEngine(InferenceEngine):
         contents: List[Dict[str, Any]] = []
         for m in messages:
             if m.role.value == "system":
-                system_text = m.content
+                # Varios mensajes de sistema se CONCATENAN (antes el último pisaba
+                # a los demás: briefs sin persona, formato ni perfil, 18-dic-2026).
+                system_text = system_text + "\n\n" + m.content if system_text else m.content
             elif m.role.value == "assistant":
                 contents.append({"role": "model", "parts": [{"text": m.content}]})
             else:

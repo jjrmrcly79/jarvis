@@ -401,7 +401,10 @@ def reminder_create_flow(text):
 
 def _core_complete(msgs):
     """Una llamada simple al núcleo (chat) que devuelve el texto limpio."""
-    body = json.dumps({"model": MODEL, "messages": msgs, "stream": False}).encode()
+    # max_tokens explícito: el default del núcleo (1024) cortaba los briefs a
+    # media frase; el texto igual se recorta a _TG_MAX antes de mandarlo.
+    body = json.dumps({"model": MODEL, "messages": msgs, "stream": False,
+                       "max_tokens": 3000}).encode()
     req = urllib.request.Request(CORE + "/v1/chat/completions", data=body,
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=180) as r:
@@ -1516,6 +1519,12 @@ def morning_brief_text():
             msgs.append({"role": "system", "content": prof})
     except Exception:
         pass
+    try:
+        vis = ob.vision_context()
+        if vis:
+            msgs.append({"role": "system", "content": vis})
+    except Exception:
+        pass
     msgs += [{"role": "system", "content": p} for p in parts]
     msgs.append({"role": "user", "content": "Buenos días, dame mi brief del día."})
     return "☀️ " + _brief_llm(msgs, parts)
@@ -1563,7 +1572,21 @@ def evening_brief_text():
             msgs.append({"role": "system", "content": prof})
     except Exception:
         pass
+    try:
+        vis = ob.vision_context()
+        if vis:
+            msgs.append({"role": "system", "content": vis})
+    except Exception:
+        pass
     msgs += [{"role": "system", "content": p} for p in parts]
+    if datetime.now().weekday() == 6:   # domingo → revisión semanal de la Visión 2031
+        msgs.append({"role": "system", "content":
+                     "HOY ES DOMINGO: agrega al final una sección «🧭 Revisión "
+                     "semanal (15 min)» que le pida a Juan, en preguntas cortas: VO₂ "
+                     "de la semana, minutos de ejercicio y sesiones de fuerza, sueño "
+                     "promedio, flujo libre del mes, libro y lección del curso CS 329Z "
+                     "de la semana, y una cosa para la semana que viene. Que lo anote "
+                     "en Personal/00-Vision (plantilla «Revisión semanal»)."})
     msgs.append({"role": "user", "content": "Dame el cierre del día."})
     txt = "🌙 " + _brief_llm(msgs, parts)
     if diary.get("ok"):
@@ -1778,6 +1801,9 @@ def build_app():
     return app
 
 
+SUPERVISOR_MAX = int(os.environ.get("JARVIS_SUPERVISOR_MAX", "6"))
+
+
 def main():
     ALLOW_FILE.parent.mkdir(parents=True, exist_ok=True)
     if not ALLOW_FILE.exists():
@@ -1790,17 +1816,29 @@ def main():
     # Loop supervisor: si el polling cae por un fallo de red que escala,
     # esperamos a que vuelva el DNS y reintentamos en vez de morir. launchd
     # (KeepAlive) sigue como último respaldo si el proceso muere del todo.
+    # run_polling CIERRA su event loop al caer: sin uno nuevo, cada reintento
+    # truena con «Event loop is closed» para siempre (9→18-dic-2026: 230k
+    # reintentos, sin briefs). Tras SUPERVISOR_MAX fallas seguidas se sale con
+    # código 1 y launchd (KeepAlive) arranca un proceso limpio.
+    fallas = 0
     while True:
         wait_for_network()
+        asyncio.set_event_loop(asyncio.new_event_loop())
         try:
             build_app().run_polling(drop_pending_updates=True)
             break  # salida limpia (SIGTERM/SIGINT) → no reiniciar
         except (NetworkError, TimedOut, OSError) as e:
-            print(f"[supervisor] polling cayó por red ({e}); reintento en 5s", flush=True)
+            fallas += 1
+            print(f"[supervisor] polling cayó por red ({e}); falla {fallas}, reintento en 5s", flush=True)
             time.sleep(5)
         except Exception as e:
-            print(f"[supervisor] polling cayó ({e!r}); reintento en 10s", flush=True)
+            fallas += 1
+            print(f"[supervisor] polling cayó ({e!r}); falla {fallas}, reintento en 10s", flush=True)
             time.sleep(10)
+        if fallas >= SUPERVISOR_MAX:
+            print(f"[supervisor] {fallas} fallas seguidas — salgo para que launchd "
+                  "reinicie el proceso limpio", flush=True)
+            sys.exit(1)
 
 
 if __name__ == "__main__":
