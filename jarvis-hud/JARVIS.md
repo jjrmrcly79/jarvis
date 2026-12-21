@@ -424,6 +424,15 @@ manuales).
 
 ## 9. Limitaciones y pendientes
 
+- [ ] **Briefs por WhatsApp (número aparte):** código listo (2026-12-18, 797acc3a).
+      El bot deja cada brief en `~/.openjarvis/wa_outbox` (sólo si existe la carpeta);
+      `jarvis channel connect --outbox` lo manda a `JARVIS_WA_TO`; `JARVIS_WA_ALLOW`
+      = únicos números que pueden hablarle (sin eso, cualquiera creaba recordatorios
+      y eventos). Variables en `~/.openjarvis/whatsapp-service.sh`. Servicio
+      `com.openjarvis.whatsapp` **deshabilitado** hasta tener el número. Para activar:
+      emparejar por QR a mano → `mkdir ~/.openjarvis/wa_outbox` →
+      `launchctl enable` + `bootstrap` del plist → mensaje de prueba.
+      Usar el número 1-2 días como WhatsApp normal antes de automatizar.
 - [ ] **Multi-turno:** si falta un dato al crear, el bot pide repetir todo en un
       mensaje (aún no encadena la respuesta de seguimiento).
 - [x] **Memoria persistente + diario + briefs 7:00/21:00:** ✅ (2026-07-06). Ver §4.7.
